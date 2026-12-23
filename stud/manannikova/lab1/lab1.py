@@ -1,116 +1,146 @@
-# Лабораторная работа 1. Регрессионный анализ
-# Студентка: Мананникова А.Г., вариант 8
+# %% [markdown]
+# # Лабораторная работа 1. Регрессионный анализ
+#
+# **Студентка:** Мананникова А.Г.
+# **Вариант:** 8 (файл `lab1-08.csv`)
+#
+# **Цель:** научиться применять модели линейной регрессии библиотеки scikit-learn к набору экспериментальных данных.
+#
+# **Дано:** csv-файл с точками (x, y).
+#
+# **Результат:** эмпирическая формула, позволяющая по значению x прогнозировать значение y.
 
+# %% [markdown]
+# ## 1. Загрузка исходных данных
+#
+# В файле `lab1-08.csv` содержится 200 пар (x, y). По значению x модель прогнозирует y.
 
-#  Подключаем библиотеки 
+# %%
+from pathlib import Path
 import numpy as np
-import pandas as pd
 import matplotlib.pyplot as plt
-import seaborn as sns
-
 from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import PolynomialFeatures
 from sklearn.linear_model import LinearRegression
-from sklearn.metrics import r2_score, mean_absolute_error
+from sklearn.pipeline import make_pipeline
+from sklearn.metrics import mean_absolute_error, r2_score
 
-sns.set_theme(style="whitegrid")
+folder = Path(__file__).resolve().parent if "__file__" in globals() else Path.cwd()
+x, y = np.loadtxt(folder / "lab1-08.csv", delimiter=",").T
+print(f"Число наблюдений — {len(x)}, диапазон x от {x.min():g} до {x.max():g}")
 
-#  Шаг 1. Загрузка данных
-data = pd.read_csv("lab1-08.csv", header=None, names=["x", "y"])
+# %% [markdown]
+# ## 2. Визуализация исходных данных
+#
+# На диаграмме рассеяния каждая точка соответствует одной паре (x, y).
 
-print("Количество точек:", len(data))
-print(data.head())
+# %%
+def style_axes(ax):
+    ax.set_facecolor("#f6f5fa")
+    ax.spines[["top", "right", "left", "bottom"]].set_visible(False)
+    ax.set_axisbelow(True)
+    ax.grid(axis="y", color="white", linewidth=1.5)
+    ax.tick_params(length=0, pad=6, colors="#48445d")
 
-x = data["x"].values
-y = data["y"].values
-
-# Шаг 2. Визуализация данных
-plt.figure(figsize=(8, 5))
-plt.scatter(x, y, s=15)
+fig, ax = plt.subplots(figsize=(8, 3.6))
+style_axes(ax)
+plt.scatter(x, y, s=25, facecolors="none", edgecolors="#584495")
 plt.xlabel("x")
 plt.ylabel("y")
-plt.title("Исходные данные (вариант 8)")
+ax.set_title("Наблюдения варианта 8", loc="left", weight="bold", pad=12)
+plt.tight_layout()
 plt.show()
 
-# Шаг 3. Разбиение на обучающую и тестовую выборки 
-x_train, x_test, y_train, y_test = train_test_split(
-    x, y, test_size=0.25, random_state=42
+# %% [markdown]
+# ## 3. Разбиение данных на обучающую и тестовую выборки
+#
+# Для обучения используем 75 % наблюдений, для проверки оставляем 25 %. Параметр `random_state=42` позволяет воспроизвести разбиение.
+
+# %%
+X = x.reshape(-1, 1)  # Одна строка на наблюдение, один исходный признак
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.25, random_state=42
+)
+print(f"Обучение — {len(y_train)}, проверка — {len(y_test)}")
+
+# %% [markdown]
+# ## 4. Выбор модели регрессии
+#
+# При малых x значения y быстро снижаются, затем снижение замедляется. Чтобы описать изменение наклона, выберем квадратичную модель.
+#
+# **Почему для параболы подходит `LinearRegression`?**
+#
+# В формуле ŷ = ax² + bx + c в квадрат возводится x. Коэффициенты a, b и c входят в формулу в первой степени и не перемножаются между собой. Поэтому зависимость квадратична по x и линейна по коэффициентам.
+#
+# Например, при x = 3 преобразование `PolynomialFeatures(degree=2, include_bias=False)` даёт два признака — 3 и 9. Для этой точки формула принимает вид ŷ = 9a + 3b + c. По всем обучающим точкам `LinearRegression` подбирает общие коэффициенты a, b и c так, чтобы сумма квадратов ошибок была минимальной.
+#
+# Свободный член c модель оценивает сама, поэтому столбец единиц исключён (`include_bias=False`). Благодаря `make_pipeline` одно и то же преобразование применяется при обучении и при прогнозировании.
+
+# %%
+model = make_pipeline(
+    PolynomialFeatures(degree=2, include_bias=False),
+    LinearRegression()
 )
 
-print("Точек для обучения:", len(x_train))
-print("Точек для проверки:", len(x_test))
+# %% [markdown]
+# ## 5. Обучение модели и получение эмпирической формулы
+#
+# Обучаем модель только на обучающей выборке. Признаки идут в порядке x, x², поэтому первый коэффициент соответствует b, второй — a.
 
-# Шаг 4. Выбор модели регрессии 
-# Прямая: даём модели только столбец x
-X_train_line = np.column_stack([x_train])
-X_test_line = np.column_stack([x_test])
+# %%
+model.fit(X_train, y_train)
+b, a = model[-1].coef_  # Сначала x, затем x²
+c = model[-1].intercept_
+print(f"ŷ = {a:.5f}x² {b:+.5f}x {c:+.5f}")
+print(f"Минимум параболы при x = {-b / (2*a):.2f}")
 
-# Парабола: даём столбцы x и x^2
-X_train_parab = np.column_stack([x_train, x_train**2])
-X_test_parab = np.column_stack([x_test, x_test**2])
+# %% [markdown]
+# ## 6. Оценка качества модели на тестовой выборке
+#
+# R² показывает, какую долю разброса y объясняет модель. MAE — среднее абсолютное отклонение прогноза от фактического значения в единицах y. Для расчёта используем полную точность коэффициентов.
 
-# Кубическая кривая: даём столбцы x, x^2 и x^3
-X_train_cub = np.column_stack([x_train, x_train**2, x_train**3])
-X_test_cub = np.column_stack([x_test, x_test**2, x_test**3])
+# %%
+pred = model.predict(X_test)
+print(f"R² = {r2_score(y_test, pred):.4f}")
+print(f"MAE = {mean_absolute_error(y_test, pred):.4f}")
 
-# Шаг 5. Обучение моделей 
-model_line = LinearRegression()
-model_line.fit(X_train_line, y_train)
+# %% [markdown]
+# ## 7. Визуализация результатов
+#
+# Остаток равен y − ŷ. Точка выше нулевой линии на правом графике означает, что модель занизила прогноз.
 
-model_parab = LinearRegression()
-model_parab.fit(X_train_parab, y_train)
+# %%
+grid = np.linspace(x.min(), x.max(), 300).reshape(-1, 1)
+fig, (fit, errors) = plt.subplots(1, 2, figsize=(11, 4), layout="constrained")
+for ax in (fit, errors):
+    style_axes(ax)
+    ax.set_xlabel("x")
 
-model_cub = LinearRegression()
-model_cub.fit(X_train_cub, y_train)
+fit.scatter(X_train[:, 0], y_train, s=20, color="#aaa0ce", label="Обучение")
+fit.scatter(X_test[:, 0], y_test, s=30, marker="D", facecolors="none",
+            edgecolors="#00786e", label="Проверка")
+fit.plot(grid[:, 0], model.predict(grid), color="#412979", lw=2, label="Парабола")
+fit.set_title("Модель и наблюдения", loc="left", weight="bold", pad=12)
+fit.set_ylabel("y")
+fit.legend(frameon=False)
 
-#  Шаг 6. Проверка качества на тестовых данных
-pred_line = model_line.predict(X_test_line)
-pred_parab = model_parab.predict(X_test_parab)
-pred_cub = model_cub.predict(X_test_cub)
-
-results = pd.DataFrame({
-    "Формула": ["Прямая", "Парабола", "Кубическая кривая"],
-    "R2": [r2_score(y_test, pred_line),
-           r2_score(y_test, pred_parab),
-           r2_score(y_test, pred_cub)],
-    "Средняя ошибка": [mean_absolute_error(y_test, pred_line),
-                       mean_absolute_error(y_test, pred_parab),
-                       mean_absolute_error(y_test, pred_cub)],
-})
-
-print(results.round(3))
-
-# Эмпирическая формула (лучшая модель) 
-b0 = model_cub.intercept_
-b1, b2, b3 = model_cub.coef_
-
-print("Эмпирическая формула:")
-print(f"y = {b0:.3f} {b1:+.3f}*x {b2:+.3f}*x^2 {b3:+.3f}*x^3")
-
-#  Шаг 7. Визуализация результата: три формулы 
-x_plot = np.linspace(x.min(), x.max(), 200)
-
-y_plot_line = model_line.predict(np.column_stack([x_plot]))
-y_plot_parab = model_parab.predict(np.column_stack([x_plot, x_plot**2]))
-y_plot_cub = model_cub.predict(np.column_stack([x_plot, x_plot**2, x_plot**3]))
-
-plt.figure(figsize=(8, 5))
-plt.scatter(x, y, s=15, color="gray", label="Точки")
-plt.plot(x_plot, y_plot_line, label="Прямая")
-plt.plot(x_plot, y_plot_parab, label="Парабола")
-plt.plot(x_plot, y_plot_cub, label="Кубическая кривая")
-plt.xlabel("x")
-plt.ylabel("y")
-plt.title("Сравнение трёх формул")
-plt.legend()
+residuals = y_test - pred
+errors.axhline(0, color="#48445d", lw=1)
+for mask, color, label in [(residuals >= 0, "#00786e", "Прогноз занижен"),
+                           (residuals < 0, "#bb502c", "Прогноз завышен")]:
+    xs = X_test[mask, 0]
+    errors.vlines(xs, 0, residuals[mask], color=color, alpha=0.55)
+    errors.scatter(xs, residuals[mask], s=21, color=color, label=label)
+errors.set_title("Ошибки на тестовых данных", loc="left", weight="bold", pad=12)
+errors.set_ylabel("y − ŷ")
+errors.legend(frameon=False, loc="upper right", fontsize=9)
+errors.set_ylim(-5, 9)
 plt.show()
 
-#  Шаг 7. Визуализация результата: лучшая формула 
-plt.figure(figsize=(8, 5))
-plt.scatter(x_train, y_train, s=15, label="Обучающие точки")
-plt.scatter(x_test, y_test, s=25, color="orange", label="Тестовые точки")
-plt.plot(x_plot, y_plot_cub, color="red", linewidth=2, label="Кубическая кривая")
-plt.xlabel("x")
-plt.ylabel("y")
-plt.title("Лучшая формула: кубическая кривая")
-plt.legend()
-plt.show()
+# %% [markdown]
+# ## Вывод
+# $$\hat{y} = 0{,}34482x^2 - 3{,}85865x + 6{,}62858$$
+#
+# На 50 тестовых точках R² ≈ 0,937, а средняя абсолютная ошибка составляет 1,783 единицы y.
+#
+# Парабола описывает общее снижение y, но после минимума при x ≈ 5,60 начинает расти. При x > 7 все четыре тестовых остатка отрицательны, то есть прогнозы завышены. Поэтому у правой границы диапазона формулу стоит применять с осторожностью.
